@@ -66,7 +66,7 @@ async function unlock(pw,save){
   P.forEach(p=>{p._w=p.t.split(' ').map(norm)});
   if(save){ try{localStorage.setItem('aqm_doc_pw',pw)}catch(e){} }
   $('lock').style.display='none'; $('app').style.display='block';
-  $('i').textContent='Napiš po lidsku, třeba „pojistka dětský bazén“, nebo značku. Hledá se ve '+C.length+' kartách a v textu všech '+P.length+' stran výkresu.';
+  $('i').textContent='Napiš po lidsku, třeba „pojistka dětský bazén“, nebo značku. Hledá se ve '+C.length+' kartách a v textu všech '+P.length+' stran výkresů (rozvaděče RM0.1 a RM2.2).';
   ['pojistka dětský bazén','čidlo hladiny','ozon','106QS4','WC3.33','23T3.4'].forEach(x=>{const b=document.createElement('button');b.textContent=x;b.onclick=()=>show(x);$('ex').appendChild(b)});
   $('q').focus(); return true;
 }
@@ -109,7 +109,8 @@ function concepts(q){
   return out.filter((c,i)=>out.findIndex(d=>d.alts[0]===c.alts[0])===i);
 }
 function hit(c,con){
-  if(con.alts.some(a=>c._t.includes(a))) return con.alts.some(a=>c._n.includes(a))?2:1;
+  const st=a=>new RegExp('(^|[^a-z0-9])'+a.replace(/[^a-z0-9]/g,''));
+  if(con.alts.some(a=>st(a).test(c._t))) return con.alts.some(a=>st(a).test(c._n))?2:1;
   if(con.re&&con.re.test((c.tagy||[]).join(' ')+' '+c.sil+' '+c.ovl)) return 1;
   return 0;
 }
@@ -142,7 +143,7 @@ function card(c,open){
   const sum=((c.sil||'').startsWith('Silová část ve výkresech není')?(c.typ||''):(c.sil||'')).split('. ')[0];
   return `<details class="c"${open?' open':''}><summary><b class="h">${c.v?esc(c.v)+' – ':''}${esc(c.n)}</b><span class="s">${esc(sum.length>150?sum.slice(0,150)+'…':sum)}</span></summary>
   <b>Co to je</b>${esc(c.typ)}<b>Ovládání</b>${esc(c.ovl)}<b>Silová část a jištění</b>${esc(c.sil)}
-  ${c.pozn?`<div class="n">Pozor: ${esc(c.pozn)}</div>`:''}<div class="m">Podle listů výkresu: ${esc(c.listy)}</div></details>`;
+  ${c.pozn?`<div class="n">Pozor: ${esc(c.pozn)}</div>`:''}<div class="m">${/^RM/.test(c.listy)?'Podle výkresu':'Podle listů výkresu RM0.1:'} ${esc(c.listy)}</div></details>`;
 }
 let more=null;
 function show(q){
@@ -160,7 +161,7 @@ function show(q){
   }
   if(pg.length&&(!exact.length||tagLike(q))){
     const seen=new Set();
-    h+=`<div class="c"><b style="margin-top:0">Nalezeno také v textu výkresů</b>`+pg.filter(x=>x.p.l&&!seen.has(x.p.l)&&seen.add(x.p.l)||!x.p.l).slice(0,12).map(x=>`<div class="m">list ${esc(x.p.l||'?')} (strana ${x.p.n}): …${esc(x.ctx)}…</div>`).join('')+`<div class="m">Text z výkresu čtu strojově, takže u důležitých zásahů ho ověř ve výkresu.</div></div>`;
+    h+=`<div class="c"><b style="margin-top:0">Nalezeno také v textu výkresů</b>`+pg.filter(x=>{const k=(x.p.s||'')+x.p.l;return !x.p.l||(!seen.has(k)&&seen.add(k))}).slice(0,12).map(x=>`<div class="m">${esc(x.p.s||'')} list ${esc(x.p.l||'?')} (strana ${x.p.n}): …${esc(x.ctx)}…</div>`).join('')+`<div class="m">Text z výkresu čtu strojově, takže u důležitých zásahů ho ověř ve výkresu.</div></div>`;
   }
   if(!h) h='<div class="c">Nic jsem nenašel. Zkus kratší nebo jiné slovo, třeba jen „bazén“ nebo značku.</div>';
   $('r').innerHTML=h;
@@ -173,4 +174,3 @@ $('f').onsubmit=e=>{e.preventDefault();show($('q').value)};
 </script>
 </body>
 </html>
- 
