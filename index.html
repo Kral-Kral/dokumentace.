@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Hledání zařízení v rozvaděči</title>
 <style>
+details.c summary{cursor:pointer;list-style:none}details.c summary::-webkit-details-marker{display:none}.c b.h{display:block;margin:0;font-size:16px;color:var(--tx);text-transform:none;letter-spacing:0}.s{display:block;color:var(--mut);font-size:14px;margin-top:2px}
 :root{--bg:#f4f5f7;--card:#fff;--tx:#1b2430;--mut:#5c6877;--ac:#0b63c5}
 @media (prefers-color-scheme:dark){:root{--bg:#14181d;--card:#1e242b;--tx:#e8edf2;--mut:#9aa6b3;--ac:#5aa6ff}}
 *{box-sizing:border-box}
@@ -35,7 +36,7 @@ button.l{background:transparent;color:var(--mut);border:0;padding:4px 0;text-dec
 </div>
 <div id="app">
   <h1>Hledání zařízení v rozvaděči</h1>
-  <form id="f"><input id="q" type="search" placeholder="Značka nebo slovo, např. 106QS4" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Hledat</button></form>
+  <form id="f"><input id="q" type="search" placeholder="Např. pojistka dětský bazén, čidlo hladiny, 106QS4" autocomplete="off" autocapitalize="none" spellcheck="false"><button>Hledat</button></form>
   <div class="i" id="i"></div>
   <div class="ex" id="ex"></div>
   <div id="r"></div>
@@ -43,7 +44,7 @@ button.l{background:transparent;color:var(--mut);border:0;padding:4px 0;text-dec
 </div>
 <script>
 const $=i=>document.getElementById(i);
-let C=[];
+let C=[],P=[];
 const b64=s=>Uint8Array.from(atob(s.trim()),c=>c.charCodeAt(0));
 async function decrypt(pw){
   const raw=b64(await (await fetch('data.txt',{cache:'no-cache'})).text());
@@ -51,42 +52,125 @@ async function decrypt(pw){
   const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
   const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv},key,data);
-  return JSON.parse(new TextDecoder().decode(plain));
+  const txt=await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  return JSON.parse(txt);
 }
+const norm=s=>s.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9.]/g,'').replace(/O/g,'0');
+const wn=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 async function unlock(pw,save){
-  try{ C=await decrypt(pw); }catch(e){ return false; }
+  let d;
+  try{ d=await decrypt(pw); }catch(e){ return false; }
+  C=d.c; P=d.p;
+  C.forEach(c=>{c._t=wn([c.v,c.n,c.typ,c.ovl,c.sil,(c.tagy||[]).join(' ')].join(' '));c._n=wn(c.n);c._g=(c.tagy||[]).map(norm)});
+  P.forEach(p=>{p._w=p.t.split(' ').map(norm)});
   if(save){ try{localStorage.setItem('aqm_doc_pw',pw)}catch(e){} }
   $('lock').style.display='none'; $('app').style.display='block';
-  $('i').textContent=C.length+' karet zařízení. Hledej podle značky (106QS4, 137FA3) nebo slova (čerpadlo, ozon).';
-  ['106QS4','137FA3','ozon','UV','frekvenční'].forEach(x=>{const b=document.createElement('button');b.textContent=x;b.onclick=()=>show(x);$('ex').appendChild(b)});
+  $('i').textContent='Napiš po lidsku, třeba „pojistka dětský bazén“, nebo značku. Hledá se ve '+C.length+' kartách a v textu všech '+P.length+' stran výkresu.';
+  ['pojistka dětský bazén','čidlo hladiny','ozon','106QS4','WC3.33','23T3.4'].forEach(x=>{const b=document.createElement('button');b.textContent=x;b.onclick=()=>show(x);$('ex').appendChild(b)});
   $('q').focus(); return true;
 }
 $('fl').onsubmit=async e=>{e.preventDefault();$('err').textContent='Ověřuji…';
   const ok=await unlock($('pw').value.trim(),true);
   $('err').textContent=ok?'':'Heslo nesedí. Zkus to znovu.';};
 $('out').onclick=()=>{try{localStorage.removeItem('aqm_doc_pw')}catch(e){} location.reload();};
-const norm=s=>s.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9.]/g,'').replace(/O/g,'0');
-const wn=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-function find(q){
-  const nq=norm(q); if(nq.length<2) return [];
-  let r=C.filter(c=>c.tagy.some(t=>norm(t)===nq)); if(r.length) return r;
-  r=C.filter(c=>c.tagy.some(t=>norm(t).includes(nq))); if(r.length) return r;
-  const ws=wn(q).split(/\s+/).filter(Boolean);
-  return C.filter(c=>{const t=wn([c.v,c.n,c.typ,c.ovl,c.sil].join(' '));return ws.every(w=>t.includes(w))});
+/* slovní skupiny: co znamená která slova */
+const GROUPS=[
+ {k:['pojistk','jistic','jisten','chranic','fuse'],re:/\b\d{2,3}(FU|FA|QM)\d+(?![.\d])/i},
+ {k:['snimac','cidl','sond','senzor','cidlo','cidla']},
+ {k:['hladin','plovak','hladinomer']},
+ {k:['teplot','teplom']},
+ {k:['tlak','tlakomer','pretlak']},
+ {k:['prutok','vodomer','pruto']},
+ {k:['cerpadl','cerp']},
+ {k:['dmychadl','dmych','ventilator','vzduchovk']},
+ {k:['ventil','klapk','solenoid','servopohon','sieber','zaves']},
+ {k:['kabel','vodic'],re:/\bWC\d/i},
+ {k:['stykac','kontaktor'],re:/\b\d{2,3}KM\d/i},
+ {k:['rele','relatk','relé'],re:/\b\d{2,3}KA\d/i},
+ {k:['prepinac','spinac'],re:/\b\d{2,3}QS\d/i},
+ {k:['dets','detsk'],},
+ {k:['softstart','soft'],re:/\b\d{2,3}SF\d/i},
+ {k:['frekven','menic','menic'],re:/\b\d{2,3}FM\d/i},
+ {k:['ozon','ozongener']},
+ {k:['chlor','chlorovn','cl']},
+];
+const STOP=new Set('a,i,o,u,k,s,v,z,na,do,od,po,pro,je,to,co,se,si,ze,jak,kde,kdo,ten,ta,ty,mi,me,muj,moje,ma,mam,chci,hledam,najdi,najit,potrebuji,neco,vse,vsechno,souvisi,souviset,muze,tom,tim,tam,tu,tohle,toto,jaky,jaka,jake,jsou,byt,pri,kdyz,problem,problemem,s'.split(','));
+function stem(w){return w.length<=4?w:w.slice(0,4)}
+function concepts(q){
+  const ws=wn(q).split(/[^a-z0-9.]+/).filter(w=>w&&!STOP.has(w));
+  const out=[];
+  for(const w of ws){
+    const st=stem(w);
+    const g=GROUPS.find(g=>g.k.some(k=>k.startsWith(st)||st.startsWith(stem(k))&&(w.length>=4)));
+    out.push({w,alts:g?g.k.map(stem):[st],re:g&&g.re||null});
+  }
+  // sloučit duplicity
+  return out.filter((c,i)=>out.findIndex(d=>d.alts[0]===c.alts[0])===i);
 }
+function hit(c,con){
+  if(con.alts.some(a=>c._t.includes(a))) return con.alts.some(a=>c._n.includes(a))?2:1;
+  if(con.re&&con.re.test((c.tagy||[]).join(' ')+' '+c.sil+' '+c.ovl)) return 1;
+  return 0;
+}
+function tagLike(q){return !/\s/.test(q.trim())&&/\d/.test(q)}
+function findCards(q){
+  const nq=norm(q);
+  if(tagLike(q)&&nq.length>=2){
+    let r=C.filter(c=>c._g.some(t=>t===nq)); if(r.length) return {exact:r,rest:[]};
+    r=C.filter(c=>c._g.some(t=>t.includes(nq))); if(r.length) return {exact:r,rest:[]};
+  }
+  const cons=concepts(q); if(!cons.length) return {exact:[],rest:[]};
+  const sc=C.map(c=>{let n=0,b=0;cons.forEach(k=>{const h=hit(c,k);if(h)n++;if(h==2)b++});return{c,n,b}});
+  const all=sc.filter(x=>x.n==cons.length).sort((a,b)=>b.b-a.b);
+  let rest=[];
+  if(cons.length>1){ const min=Math.max(1,Math.ceil(cons.length/2)); rest=sc.filter(x=>x.n>=min&&x.n<cons.length).sort((a,b)=>b.n-a.n||b.b-a.b); }
+  return {exact:all.map(x=>x.c),rest:rest.map(x=>x.c)};
+}
+function findPages(q){
+  const nq=norm(q); if(nq.length<3) return [];
+  const out=[];
+  P.forEach(p=>{
+    const toks=p.t.split(' ');
+    for(let i=0;i<p._w.length;i++){
+      if(p._w[i]===nq||(nq.length>=4&&p._w[i].includes(nq))){out.push({p,ctx:toks.slice(Math.max(0,i-5),i+6).join(' ')});break;}
+    }
+  });
+  return out;
+}
+function card(c,open){
+  const sum=((c.sil||'').startsWith('Silová část ve výkresech není')?(c.typ||''):(c.sil||'')).split('. ')[0];
+  return `<details class="c"${open?' open':''}><summary><b class="h">${c.v?esc(c.v)+' – ':''}${esc(c.n)}</b><span class="s">${esc(sum.length>150?sum.slice(0,150)+'…':sum)}</span></summary>
+  <b>Co to je</b>${esc(c.typ)}<b>Ovládání</b>${esc(c.ovl)}<b>Silová část a jištění</b>${esc(c.sil)}
+  ${c.pozn?`<div class="n">Pozor: ${esc(c.pozn)}</div>`:''}<div class="m">Podle listů výkresu: ${esc(c.listy)}</div></details>`;
+}
+let more=null;
 function show(q){
-  let r=find(q); $('q').value=q; const tot=r.length; r=r.slice(0,12);
-  $('r').innerHTML=r.length
-   ?(tot>12?`<div class="i">Nalezeno ${tot} karet, ukazuji prvních 12. Zadej přesnější značku.</div>`:'')
-    +r.map(c=>`<div class="c"><h2>${c.v?esc(c.v)+' – ':''}${esc(c.n)}</h2>
-    <b>Co to je</b>${esc(c.typ)}<b>Ovládání</b>${esc(c.ovl)}<b>Silová část a jištění</b>${esc(c.sil)}
-    ${c.pozn?`<div class="n">Pozor: ${esc(c.pozn)}</div>`:''}<div class="m">Podle listů výkresu: ${esc(c.listy)}</div></div>`).join('')
-   :'<div class="c">Nic jsem nenašel. Zkus jinou značku nebo slovo.</div>';
+  $('q').value=q; more=null;
+  const {exact,rest}=findCards(q); const pg=findPages(q);
+  let h='';
+  const LIM=25;
+  if(exact.length){
+    h+=`<div class="i"><b>${exact.length}</b> karet přesně sedí.${exact.length>LIM?' Ukazuji prvních '+LIM+'.':''}</div>`+exact.slice(0,LIM).map((c,i)=>card(c,exact.length<=2)).join('');
+    if(exact.length>LIM) h+=`<button class="l" onclick="showAll(0)">Zobrazit zbylých ${exact.length-LIM}</button>`;
+  }
+  if(rest.length){
+    h+=`<div class="i" style="margin-top:14px"><b>Může s tím souviset</b> (sedí jen část toho, co jsi napsal):</div>`+rest.slice(0,15).map(c=>card(c,false)).join('');
+    if(rest.length>15) h+=`<div class="i">… a dalších ${rest.length-15}. Zkus upřesnit.</div>`;
+  }
+  if(pg.length&&(!exact.length||tagLike(q))){
+    const seen=new Set();
+    h+=`<div class="c"><b style="margin-top:0">Nalezeno také v textu výkresů</b>`+pg.filter(x=>x.p.l&&!seen.has(x.p.l)&&seen.add(x.p.l)||!x.p.l).slice(0,12).map(x=>`<div class="m">list ${esc(x.p.l||'?')} (strana ${x.p.n}): …${esc(x.ctx)}…</div>`).join('')+`<div class="m">Text z výkresu čtu strojově, takže u důležitých zásahů ho ověř ve výkresu.</div></div>`;
+  }
+  if(!h) h='<div class="c">Nic jsem nenašel. Zkus kratší nebo jiné slovo, třeba jen „bazén“ nebo značku.</div>';
+  $('r').innerHTML=h;
+  window._all=exact;
 }
+function showAll(){ $('r').insertAdjacentHTML('beforeend',window._all.slice(25).map(c=>card(c,false)).join('')); }
 $('f').onsubmit=e=>{e.preventDefault();show($('q').value)};
 (async()=>{let p=null;try{p=localStorage.getItem('aqm_doc_pw')}catch(e){}
   if(p&&!(await unlock(p,false))){try{localStorage.removeItem('aqm_doc_pw')}catch(e){}}})();
 </script>
 </body>
 </html>
+ 
