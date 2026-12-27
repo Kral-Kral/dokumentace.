@@ -25,6 +25,7 @@ button.l{background:transparent;color:var(--mut);border:0;padding:4px 0;text-dec
 .err{color:#c0392b;font-size:14px;margin-top:8px;min-height:20px}
 .ex button{background:transparent;color:var(--ac);border:1px solid var(--ac);padding:4px 10px;margin:4px 6px 0 0}
 #app{display:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.chips button{background:transparent;color:var(--ac);border:1px solid var(--ac);padding:4px 12px}.chips button.on{background:var(--ac);color:#fff}.tag{display:inline-block;font-size:12px;font-weight:700;padding:1px 7px;border-radius:8px;background:#0b63c522;color:var(--ac);margin-right:6px;vertical-align:middle}.tag.dt{background:#1a8f4a22;color:#1a8f4a}.tag.r2{background:#b5651d22;color:#b5651d}details.c div.pl{white-space:pre-line}
 </style>
 </head>
 <body>
@@ -39,6 +40,7 @@ button.l{background:transparent;color:var(--mut);border:0;padding:4px 0;text-dec
   <form id="f"><input id="q" type="search" placeholder="Např. pojistka dětský bazén, čidlo hladiny, 106QS4" autocomplete="off" autocapitalize="none" spellcheck="false"><button>Hledat</button></form>
   <div class="i" id="i"></div>
   <div class="ex" id="ex"></div>
+  <div class="chips" id="chips"></div>
   <div id="r"></div>
   <p><button class="l" id="out">Zamknout a zapomenout heslo</button></p>
 </div>
@@ -139,20 +141,41 @@ function findPages(q){
   });
   return out;
 }
+function rozTag(r){const k=r=='DT0.1'?' dt':r=='RM2.2'?' r2':'';return `<span class="tag${k}">${esc(r||'RM0.1')}</span>`}
 function card(c,open){
-  const sum=((c.sil||'').startsWith('Silová část ve výkresech není')?(c.typ||''):(c.sil||'')).split('. ')[0];
-  return `<details class="c"${open?' open':''}><summary><b class="h">${c.v?esc(c.v)+' – ':''}${esc(c.n)}</b><span class="s">${esc(sum.length>150?sum.slice(0,150)+'…':sum)}</span></summary>
-  <b>Co to je</b>${esc(c.typ)}<b>Ovládání</b>${esc(c.ovl)}<b>Silová část a jištění</b>${esc(c.sil)}
-  ${c.pozn?`<div class="n">Pozor: ${esc(c.pozn)}</div>`:''}<div class="m">${/^RM/.test(c.listy)?'Podle výkresu':'Podle listů výkresu RM0.1:'} ${esc(c.listy)}</div></details>`;
+  const dt=c.roz=='DT0.1';
+  const sum=dt?((c.sil||c.ovl||'').split('. ')[0]):((c.sil||'').startsWith('Silová část ve výkresech není')?(c.typ||''):(c.sil||'')).split('. ')[0];
+  const body=dt?`<b>Co to je</b>${esc(c.typ)}<b>Zapojení v řídicím rozvaděči</b><div class="pl">${esc(c.ovl)}</div>${c.sil&&c.ovl?`<b>Moduly a pojistky</b>${esc(c.sil)}`:''}`
+    :`<b>Co to je</b>${esc(c.typ)}<b>Ovládání</b>${esc(c.ovl)}<b>Silová část a jištění</b>${esc(c.sil)}`;
+  return `<details class="c"${open?' open':''}><summary><b class="h">${rozTag(c.roz)}${c.v?esc(c.v)+' – ':''}${esc(c.n)}</b><span class="s">${esc(sum.length>150?sum.slice(0,150)+'…':sum)}</span></summary>
+  ${body}
+  ${c.pozn?`<div class="n">Pozor: ${esc(c.pozn)}</div>`:''}<div class="m">Rozvaděč ${esc(c.roz||'RM0.1')}, podle listů výkresu: ${esc(c.listy)}</div></details>`;
 }
+const ROZ=['RM0.1','DT0.1','RM2.2'];let ROZF='',LASTQ='';
+function pageRoz(p){const l=parseInt(p.l);if(p.s=='RM2.2')return 'RM2.2';return (l>=20&&l<=91)?'DT0.1':'RM0.1'}
+function setRoz(r){ROZF=r;if(LASTQ)show(LASTQ)}
+function tagKind(q){const n=norm(q).replace(/\./g,'');
+  const T=[[/^\d+FU\d/,'pojistka (svorka s pojistkou)'],[/^\d+F[AB]\d/,'jistič'],[/^\d+F\d/,'jistič'],[/^\d+QM\d/,'motorový spínač (ochrana motoru)'],[/^\d+QS\d/,'přepínač Ruka-0-Auto na dveřích rozvaděče'],[/^\d+KM\d/,'stykač'],[/^\d+KA\d/,'relé'],[/^\d+SF\d/,'softstartér'],[/^\d+FM\d/,'frekvenční měnič'],[/^\d+HS\d/,'signálka'],[/^\d+(AI|NI|DI|DO|AO)/,'vstupní nebo výstupní modul řídicího systému'],[/^WC/,'kabel']];
+  for(const [r,t] of T) if(r.test(n)) return t; return ''}
+function summary(q,list){
+  const kind=tagKind(q), rz={}; list.forEach(c=>{const r=c.roz||'RM0.1';(rz[r]=rz[r]||new Set()).add(c.listy)});
+  const where=Object.keys(rz).join(' a ');
+  const seen=new Set(), items=list.filter(c=>c.v&&!seen.has(c.v)&&seen.add(c.v));
+  return `<div class="c" style="border:2px solid var(--ac)"><b style="margin-top:0">Stručně</b><div style="font-size:18px;font-weight:600">${esc(q.toUpperCase())}${kind?' – '+esc(kind):''}</div>
+  <div class="m">Rozvaděč: <b style="display:inline;margin:0;font-size:inherit;text-transform:none;letter-spacing:0;color:var(--tx)">${esc(where)}</b></div>
+  <div class="m">Používá se u ${items.length} zařízení (klikni na zařízení pro podrobnosti):</div>
+  ${items.slice(0,40).map(c=>`<div style="margin-top:6px"><a href="#" onclick="show('${esc(c.v)}');return false" style="color:var(--ac);font-weight:600">${esc(c.v)}</a> – ${esc(c.n)}</div>`).join('')}</div>`}
 let more=null;
 function show(q){
   $('q').value=q; more=null;
-  const {exact,rest}=findCards(q); const pg=findPages(q);
+  LASTQ=q; let {exact,rest}=findCards(q); let pg=findPages(q);
+  const cnt={};ROZ.forEach(r=>cnt[r]=0);exact.concat(rest).forEach(c=>{cnt[c.roz||'RM0.1']++});pg.forEach(x=>{cnt[pageRoz(x.p)]++});
+  $('chips').innerHTML=(exact.length+rest.length+pg.length)?[['','Vše']].concat(ROZ.map(r=>[r,r+' ('+cnt[r]+')'])).map(([r,t])=>`<button class="${ROZF==r?'on':''}" onclick="setRoz('${r}')">${t}</button>`).join(''):'';
+  if(ROZF){exact=exact.filter(c=>(c.roz||'RM0.1')==ROZF);rest=rest.filter(c=>(c.roz||'RM0.1')==ROZF);pg=pg.filter(x=>pageRoz(x.p)==ROZF)}
   let h='';
   const LIM=25;
   if(exact.length){
-    h+=`<div class="i"><b>${exact.length}</b> karet přesně sedí.${exact.length>LIM?' Ukazuji prvních '+LIM+'.':''}</div>`+exact.slice(0,LIM).map((c,i)=>card(c,exact.length<=2)).join('');
+    h+=`<div class="i"><b>${exact.length}</b> karet přesně sedí.${exact.length>LIM?' Ukazuji prvních '+LIM+'.':''}</div>`+(tagLike(q)&&exact.length>=3?summary(q,exact)+`<details class="c"><summary><b class="h">Podrobnosti pro elektrikáře (${exact.length} karet)</b></summary>`+exact.slice(0,LIM).map(c=>card(c,false)).join('')+'</details>':exact.slice(0,LIM).map((c,i)=>card(c,exact.length<=2)).join(''));
     if(exact.length>LIM) h+=`<button class="l" onclick="showAll(0)">Zobrazit zbylých ${exact.length-LIM}</button>`;
   }
   if(rest.length){
@@ -161,7 +184,7 @@ function show(q){
   }
   if(pg.length&&(!exact.length||tagLike(q))){
     const seen=new Set();
-    h+=`<div class="c"><b style="margin-top:0">Nalezeno také v textu výkresů</b>`+pg.filter(x=>{const k=(x.p.s||'')+x.p.l;return !x.p.l||(!seen.has(k)&&seen.add(k))}).slice(0,12).map(x=>`<div class="m">${esc(x.p.s||'')} list ${esc(x.p.l||'?')} (strana ${x.p.n}): …${esc(x.ctx)}…</div>`).join('')+`<div class="m">Text z výkresu čtu strojově, takže u důležitých zásahů ho ověř ve výkresu.</div></div>`;
+    h+=`<div class="c"><b style="margin-top:0">Nalezeno také v textu výkresů</b>`+pg.filter(x=>{const k=(x.p.s||'')+x.p.l;return !x.p.l||(!seen.has(k)&&seen.add(k))}).slice(0,12).map(x=>`<div class="m">${rozTag(pageRoz(x.p))} list ${esc(x.p.l||'?')} (strana ${x.p.n}): …${esc(x.ctx)}…</div>`).join('')+`<div class="m">Text z výkresu čtu strojově, takže u důležitých zásahů ho ověř ve výkresu.</div></div>`;
   }
   if(!h) h='<div class="c">Nic jsem nenašel. Zkus kratší nebo jiné slovo, třeba jen „bazén“ nebo značku.</div>';
   $('r').innerHTML=h;
@@ -174,3 +197,4 @@ $('f').onsubmit=e=>{e.preventDefault();show($('q').value)};
 </script>
 </body>
 </html>
+ 
